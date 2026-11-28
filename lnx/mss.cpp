@@ -25,8 +25,8 @@
 #include "mss.h"
 #include "imssapi.h"
 
-#include "SDL.h"
-#include "SDL_thread.h"
+#include <pthread.h>
+#include <unistd.h>
 
 //
 // HPROVIDER handle for internal RIB interface registration
@@ -51,7 +51,7 @@ C8 AIL_error[256];
 //
 // The main thread
 //
-Uint32 AIL_foreground_thread = 0;
+static pthread_t AIL_foreground_thread = 0;
 
 //
 // DIG_DRIVER list
@@ -410,29 +410,30 @@ void API_timer ()
 //##                                                                        ##
 //############################################################################
 
-static SDL_Thread *thread_hand=0;
+static pthread_t thread_hand=0;
+static pthread_t g_background_thread=0;
 static volatile int thread_exit=0;
 
-int TMR_thread(void *user)
+void *TMR_thread(void *user)
 {
-  while (!thread_exit) {
+   while (!thread_exit) {
 
-    SDL_Delay(1); /* FIXME: we should probably delay the minimum period */
+      usleep(1000); /* FIXME: we should probably delay the minimum period */
 
-    if (AIL_preference[AIL_MUTEX_PROTECTION]==0)
-    {
-      API_timer();
-    }
-    else
-    {
-      AIL_lock_mutex();
-      API_timer();
-      AIL_unlock_mutex();
-    }
+      if (AIL_preference[AIL_MUTEX_PROTECTION]==0)
+      {
+         API_timer();
+      }
+      else
+      {
+         AIL_lock_mutex();
+         API_timer();
+         AIL_unlock_mutex();
+      }
 
-  }
+   }
 
-  return(0);
+   return NULL;
 }
 
 //############################################################################
@@ -606,8 +607,9 @@ void AILCALL AIL_API_shutdown(void)
 
       if (thread_hand) {
         thread_exit = 1;
-        SDL_WaitThread(thread_hand, NULL);
+        pthread_join(thread_hand, NULL);
         thread_hand=0;
+        g_background_thread=0;
       }
 
       //
@@ -669,7 +671,7 @@ void    AILCALL AIL_API_delay                     (S32         intervals)
       return;
       }
 
-   SDL_Delay(16*intervals);
+    usleep(16*intervals*1000);
 }
 
 //############################################################################
@@ -680,7 +682,7 @@ void    AILCALL AIL_API_delay                     (S32         intervals)
 
 S32     AILCALL AIL_API_background                (void)
 {
-   return SDL_ThreadID() != AIL_foreground_thread;
+    return (pthread_self() != AIL_foreground_thread);
 }
 
 
@@ -723,7 +725,9 @@ HTIMER  AILCALL AIL_API_register_timer            (AILTIMERCB    fn)
       // Start background thread to check for foreground service
       //
       thread_exit=0;
-      thread_hand=SDL_CreateThread(TMR_thread,(void *)&i);
+      thread_hand = 0;
+      g_background_thread = thread_hand;
+      pthread_create(&thread_hand, NULL, TMR_thread, &i);
       }
 
    //

@@ -22,9 +22,7 @@
 
 #include "mss.h"
 #include "imssapi.h"
-
-#include "SDL.h"
-#include "SDL_cdrom.h"
+#include <stdio.h>
 
 
 #define FRAMES_TO_MS(F)	(((F) * 1000) / CD_FPS)
@@ -41,8 +39,8 @@
 
 HREDBOOK AILCALL AIL_API_redbook_open_drive(S32 drive)
 {
-printf("FIXME: AIL_API_redbook_open_drive\n");
-  return NULL;
+   /* OpenCD backend will implement this */
+   return NULL;
 }
 
 
@@ -56,23 +54,8 @@ printf("FIXME: AIL_API_redbook_open_drive\n");
 
 HREDBOOK AILCALL AIL_API_redbook_open(U32 which)
 {
-  HREDBOOK r;
-  SDL_CD *cdrom;
-
-  if(!SDL_WasInit(SDL_INIT_CDROM)) {
-    SDL_InitSubSystem(SDL_INIT_CDROM);
-  }
-  cdrom = SDL_CDOpen((int)which);
-  if(!cdrom) {
-    return NULL;
-  }
-
-  r=(HREDBOOK)AIL_mem_alloc_lock(sizeof(REDBOOK));
-  r->paused=0;
-  r->DeviceID=which;
-  r->cdrom=cdrom;
-
-  return(r);
+  /* OpenCD backend will implement this */
+  return NULL;
 }
 
 
@@ -86,9 +69,7 @@ void AILCALL AIL_API_redbook_close(HREDBOOK hand)
 {
   if (hand==0)
     return;
-  
-  SDL_CDClose(hand->cdrom);
-
+   
   AIL_mem_free_lock(hand);
 }
 
@@ -103,8 +84,8 @@ void AILCALL AIL_API_redbook_eject(HREDBOOK hand)
 {
   if (hand==0)
     return;
-  
-  SDL_CDEject(hand->cdrom);
+   
+  /* OpenCD backend will handle eject */
 }
 
 
@@ -137,16 +118,8 @@ printf("FIXME: AIL_API_redbook_retract\n");
 U32 AILCALL AIL_API_redbook_status(HREDBOOK hand)
 {
   if (hand) {
-    switch(SDL_CDStatus(hand->cdrom)) {
-      case CD_STOPPED:
-        return REDBOOK_STOPPED;
-      case CD_PLAYING:
-        return REDBOOK_PLAYING;
-      case CD_PAUSED:
-        return REDBOOK_PAUSED;
-      default:
-        break;
-    }
+    /* OpenCD backend will report status */
+    return REDBOOK_STOPPED;
   }
   return(REDBOOK_ERROR);
 }
@@ -163,7 +136,7 @@ U32 AILCALL AIL_API_redbook_tracks(HREDBOOK hand)
   if (AIL_redbook_status(hand)==REDBOOK_ERROR)
     return(0);
   
-  return (U32)hand->cdrom->numtracks;
+  return(0);
 }
 
 
@@ -175,23 +148,13 @@ U32 AILCALL AIL_API_redbook_tracks(HREDBOOK hand)
 
 void AILCALL AIL_API_redbook_track_info(HREDBOOK hand,U32 tracknum,U32 FAR* startmsec,U32 FAR* endmsec)
 {
-  U32 index;
-
-  if (AIL_redbook_status(hand)==REDBOOK_ERROR || hand->cdrom->numtracks <= tracknum) {
-    if (startmsec)
-      *startmsec=0;
-    if (endmsec)
-      *endmsec=0;
-    return;
-  }
-
-  index = tracknum - 1;
   if(startmsec) {
-    *startmsec=FRAMES_TO_MS(hand->cdrom->track[index].offset);
+    *startmsec=0;
   }
   if(endmsec) {
-    *endmsec=FRAMES_TO_MS(hand->cdrom->track[index].offset+hand->cdrom->track[index].length);
+    *endmsec=0;
   }
+  return;
 }
 
 
@@ -206,26 +169,8 @@ static U32 stupidhash[4]={0xb16eade1L,0x471f295aL,0x38bca4d5L,0xe41926fcL};
 
 U32 AILCALL AIL_API_redbook_id(HREDBOOK hand)
 {
-  U32 count,hash,tracks,starts,ends,i;
-  if (AIL_redbook_status(hand)==REDBOOK_ERROR)
-    return(0);
-
-  count=0;
-  hash=0;
-
-  tracks=AIL_redbook_tracks(hand);
-  hash=hash^stupidhash[(++count&3)]^tracks;
-  hash=rotate(hash);
-
-  for(i=0;i<tracks;i++) {
-    AIL_redbook_track_info(hand,i+1,&starts,&ends);
-    hash=hash^stupidhash[(++count&3)]^starts;
-    hash=rotate(hash);
-    hash=hash^stupidhash[(++count&3)]^ends;
-    hash=rotate(hash);
-  }
-
-  return(hash);
+  /* OpenCD backend will implement */
+  return(0);
 }
 
 
@@ -237,9 +182,7 @@ U32 AILCALL AIL_API_redbook_id(HREDBOOK hand)
 
 U32 AILCALL AIL_API_redbook_position(HREDBOOK hand)
 {
-  if (AIL_redbook_status(hand)==REDBOOK_PLAYING) {
-    return FRAMES_TO_S(hand->cdrom->track[hand->cdrom->cur_track].offset + hand->cdrom->cur_frame);
-  }
+  /* OpenCD backend will implement */
   return(0);
 }
 
@@ -252,9 +195,7 @@ U32 AILCALL AIL_API_redbook_position(HREDBOOK hand)
 
 U32 AILCALL AIL_API_redbook_track(HREDBOOK hand)
 {
-  if (AIL_redbook_status(hand)==REDBOOK_PLAYING) {
-    return(hand->cdrom->cur_track+1);
-  }
+  /* OpenCD backend will implement */
   return(0);
 }
 
@@ -269,12 +210,8 @@ U32 AILCALL AIL_API_redbook_track(HREDBOOK hand)
 
 U32 AILCALL AIL_API_redbook_play(HREDBOOK hand,U32 startmsec, U32 endmsec)
 {
-  if (AIL_redbook_status(hand)!=REDBOOK_ERROR) {
-    SDL_CDPlay(hand->cdrom, MS_TO_FRAMES(startmsec), MS_TO_FRAMES(endmsec));
-  } else {
-    return(REDBOOK_ERROR);
-  }
-  return(AIL_redbook_status(hand));
+  /* OpenCD backend will implement */
+  return(REDBOOK_STOPPED);
 }
 
 
@@ -286,12 +223,8 @@ U32 AILCALL AIL_API_redbook_play(HREDBOOK hand,U32 startmsec, U32 endmsec)
 
 U32 AILCALL AIL_API_redbook_stop(HREDBOOK hand)
 {
-  if (AIL_redbook_status(hand)!=REDBOOK_ERROR) {
-    SDL_CDStop(hand->cdrom);
-  } else {
-    return(REDBOOK_ERROR);
-  }
-  return(AIL_redbook_status(hand));
+  /* OpenCD backend will implement */
+  return(REDBOOK_STOPPED);
 }
 
 
@@ -303,15 +236,8 @@ U32 AILCALL AIL_API_redbook_stop(HREDBOOK hand)
 
 U32 AILCALL AIL_API_redbook_pause(HREDBOOK hand)
 {
-  U32 s=AIL_redbook_status(hand);
-
-  if (s==REDBOOK_ERROR)
-    return(REDBOOK_ERROR);
-
-  if (s==REDBOOK_PLAYING) {
-    SDL_CDPause(hand->cdrom);
-  }
-  return(AIL_redbook_status(hand));
+  /* OpenCD backend will implement */
+  return(REDBOOK_STOPPED);
 }
 
 
@@ -323,15 +249,8 @@ U32 AILCALL AIL_API_redbook_pause(HREDBOOK hand)
 
 U32 AILCALL AIL_API_redbook_resume(HREDBOOK hand)
 {
-  U32 s=AIL_redbook_status(hand);
-
-  if (s==REDBOOK_ERROR)
-    return(REDBOOK_ERROR);
-
-  if (s==REDBOOK_PAUSED) {
-    SDL_CDResume(hand->cdrom);
-  }
-  return(AIL_redbook_status(hand));
+  /* OpenCD backend will implement */
+  return(REDBOOK_STOPPED);
 }
 
 

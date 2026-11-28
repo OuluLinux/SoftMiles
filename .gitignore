@@ -1,38 +1,65 @@
-# Build system artifacts from Autoconf/Automake/Libtool
-*.acf
-*config.log
-*config.out
-*libtool.conf
-*makefile.in
-*build/
+# Autoconf / Automake / Libtool generated files
+/configure
+/configure~
+/Makefile
+/Makefile.in
+/aclocal.m4
+/autom4te.cache/
+/config.log
+/config.status
+/config.h
+/config.h.in
+/stamp-h1
+/libtool
+/ltmain.sh
+/missing
+/install-sh
+/depcomp
+/compile
+/ar-lib
+/m4/
+/.deps/
+/.libs/
+/mss.pc
 
-# Compiled objects
+# Libtool object files
+*.lo
+*.la
 *.o
 *.obj
+*.lto
 
 # Static and shared libraries
 *.a
 *.so
+*.so.*
 *.dylib
 
 # Preprocessor definitions
 *.def
 
-# Assembly sources
-*.asm
-*.inc
-
-# Windows-specific (not applicable to Linux)
-win/
-*.vcxproj
-*.def
+# Windows-specific build output (sources are tracked; only outputs ignored)
+*.vcxproj.user
+*.suo
+Debug/
+Release/
+x64/
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
 
 # IDE / editor files
 .vscode/
 .idea/
 *.sublime-workspace
+*.swp
+*~
 
 # OS-generated files
 memslot.txt
 MEMFILE.C
 *.mem
+core
+core.*

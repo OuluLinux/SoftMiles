@@ -192,9 +192,31 @@ extern S32  AILCALL AIL_API_set_preference        (U32         number,
 // Low-level support services
 //
 
+#ifdef IS_LINUX
+
+#include <pthread.h>
+#include <unistd.h>
+#include <time.h>
+
 extern void AILCALL AIL_API_delay                 (S32         intervals);
 
 extern S32  AILCALL AIL_API_background            (void);
+
+extern U32    AILCALL AIL_ms_count                (void);
+
+extern U32    AILCALL AIL_us_count                (void);
+
+#else
+
+extern void AILCALL AIL_API_delay                 (S32         intervals);
+
+extern S32  AILCALL AIL_API_background            (void);
+
+extern U32    AILCALL AIL_ms_count                (void);
+
+extern U32    AILCALL AIL_us_count                (void);
+
+#endif
 
 extern void AILCALL AIL_API_mem_free_lock         (void   FAR *ptr);
 

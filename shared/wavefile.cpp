@@ -5118,15 +5118,9 @@ void AILCALL SS_copy (HDIGDRIVER dig, void FAR *lpWaveAddr)
     dig->pipeline[DP_COPY].TYPE.MIX.MSS_mixer_copy(dig->build_buffer,
                                                    dig->build_size,
                                                    lpWaveAddr,
-                                                   dig->hw_format
-#ifdef IS_MAC
-                                                   ,1
-#else                                                   
-#ifdef IS_X86                                                   
-                                                   ,dig ->use_MMX
-#endif
-#endif
-                                                   );
+                                                   dig->hw_format,
+                                                   MSS_MMX_available()
+);
   }
 }
 

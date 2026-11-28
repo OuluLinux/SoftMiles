@@ -799,12 +799,8 @@ typedef LPVOID AILLPDIRECTSOUNDBUFFER;
 #define MDI_DEFAULT_BEND_RANGE     8
 #define DEFAULT_MDBR               2      // Default pitch-bend range = 2
 
-#ifdef IS_X86
-
 #define MDI_DOUBLE_NOTE_OFF        9
 #define DEFAULT_MDNO               NO     // For stuck notes on SB daughterboards
-
-#endif
 
 #define DIG_ENABLE_RESAMPLE_FILTER 31     // Enable resampling filter by
 #define DEFAULT_DERF               YES    // default
@@ -951,12 +947,8 @@ typedef LPVOID AILLPDIRECTSOUNDBUFFER;
 #define DLS_ENABLE_FILTERING       25   // Filtering = on by default
 #define DEFAULT_DEF                YES  // (may be changed at any time)
 
-#ifdef IS_X86
-
 #define AIL_ENABLE_MMX_SUPPORT     27   // Enable MMX support if present
 #define DEFAULT_AEMS               YES  // (may be changed at any time)
-
-#endif
 
 #define DLS_GM_PASSTHROUGH         28   // Pass unrecognized traffic on to
 #define DEFAULT_DGP                YES  // default GM driver layer
@@ -3691,36 +3683,32 @@ DXDEC  void     AILCALL AIL_sequence_ms_position(HSEQUENCE S, //)
 
 
 //
-// red book functions
-//
-
-#ifdef IS_LINUX
-struct SDL_CD;
-#endif
-
-#ifdef IS_DOS
-typedef struct _REDBOOKTRACKINFO {
-  U32 tracks;
-  U32 trackstarts[100];
-} REDBOOKTRACKINFO;
-#endif
-
-typedef struct _REDBOOK {
-  U32 DeviceID;
-  U32 paused;
-  U32 pausedsec;
-  U32 lastendsec;
-#ifdef IS_DOS
-  U32 readcontents;
-  REDBOOKTRACKINFO info;
-#endif
-#ifdef IS_MAC
-  short vDRefNum;
-#endif
-#ifdef IS_LINUX
-  struct SDL_CD *cdrom;
-#endif
-} REDBOOK;
+ // red book functions
+ //
+ 
+ #ifdef IS_DOS
+ typedef struct _REDBOOKTRACKINFO {
+   U32 tracks;
+   U32 trackstarts[100];
+ } REDBOOKTRACKINFO;
+ #endif
+ 
+ typedef struct _REDBOOK {
+   U32 DeviceID;
+   U32 paused;
+   U32 pausedsec;
+   U32 lastendsec;
+ #ifdef IS_DOS
+   U32 readcontents;
+   REDBOOKTRACKINFO info;
+ #endif
+ #ifdef IS_MAC
+   short vDRefNum;
+ #endif
+ #ifdef IS_LINUX
+   void *cdrom;
+ #endif
+ } REDBOOK;
 
 typedef struct _REDBOOK FAR* HREDBOOK;
 

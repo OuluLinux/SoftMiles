@@ -22,6 +22,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 #include "mss.h"
 #include "imssapi.h"

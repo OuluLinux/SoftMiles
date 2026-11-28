@@ -2,7 +2,7 @@
 //##                                                                        ##
 //##  Miles Sound System                                                    ##
 //##                                                                        ##
-//##  mssdig.C: Digital Sound module for SDL audio output                   ##
+//##  mssdig.C: Digital Sound module for OpenAL Soft output               ##
 //##                                                                        ##
 //##  16-bit protected-mode source compatible with MSC 7.0                  ##
 //##  32-bit protected-mode source compatible with MSC 9.0                  ##
@@ -40,9 +40,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
-
-#include "SDL.h"
-#include "SDL_audio.h"
+#include <pthread.h>
+#include <unistd.h>
 
 //
 // Assembly-language functions
@@ -84,7 +83,7 @@ void DIG_closeAudio(HDIGDRIVER dig)
    dig->playing=0;
    dig->released=1;
 
-   SDL_CloseAudio();
+   /* OpenAL backend will close device here */
    MSSLockedDecrement(disable_callbacks);
 }
 
@@ -111,7 +110,7 @@ void AILCALL SS_start_DIG_driver_playback(HDIGDRIVER dig)
 
    dig->playing = 1;
 
-   SDL_PauseAudio(0);
+   /* OpenAL backend will resume playback here */
 }
 
 //############################################################################
@@ -133,7 +132,7 @@ static void SS_stop_DIG_driver_playback(HDIGDRIVER dig)
 
    dig->playing = 0;
 
-   SDL_PauseAudio(1);
+   /* OpenAL backend will pause playback here */
 }
 
 //############################################################################
@@ -265,7 +264,7 @@ static void SS_serve(HDIGDRIVER dig, void FAR *lpData)
 
 extern "C" void stream_background(void); // background service for streaming
 
-void SS_SDLAudioMix(void *userdata, Uint8 *stream, int len)
+void SS_SDLAudioMix(void *userdata, unsigned char *stream, int len)
 {
    HDIGDRIVER dig=primary_digital_driver;
 
@@ -290,7 +289,6 @@ HDIGDRIVER AILCALL AIL_API_open_digital_driver(U32 frequency, S32 bits, S32 chan
 {
    S32           i;
    HDIGDRIVER    dig;
-   SDL_AudioSpec spec;
 
    //
    // Allocate memory for DIG_DRIVER structure
@@ -316,28 +314,14 @@ HDIGDRIVER AILCALL AIL_API_open_digital_driver(U32 frequency, S32 bits, S32 chan
    SETTAG(dig->tag,"HDIG");
 
    //
-   // Check for MMX support if enabled
+   // Set buffer size (OpenAL backend will configure actual device)
+   // Estimate: ~50ms buffer at given frequency/channels/bits
    //
 
-   dig->use_MMX = AIL_MMX_available();
+    dig->buffer_size = frequency * channels * (bits / 8) / 20;
 
-   //
-   // Attempt to open wave output device
-   //
-
-   spec.freq = frequency;
-   spec.format = bits == 8 ? AUDIO_U8 : AUDIO_S16;
-   spec.channels = channels;
-   spec.samples = 1024; // FIXME: make this a configuration parameter
-   spec.callback = SS_SDLAudioMix;
-
-   if ( SDL_OpenAudio(&spec, NULL) < 0 ) {
-      AIL_mem_free_lock(dig);
-
-      AIL_set_error(SDL_GetError());
-      return NULL;
-   }
-   dig->buffer_size = spec.size;
+    if (dig->buffer_size < 512)
+       dig->buffer_size = 512;
 
    //
    // Init miscellaneous buffer variables
@@ -523,11 +507,6 @@ void AILCALL AIL_API_close_digital_driver(HDIGDRIVER dig)
 
    MSSLockedIncrement( SS_servicing );
 
-   while ( SS_servicing != 1 )
-   {
-     SDL_Delay( 1 );
-   }
-
    //
    // Disable callback processing
    //
@@ -570,9 +549,6 @@ void AILCALL AIL_API_close_digital_driver(HDIGDRIVER dig)
    //
    // Close driver and free resources
    //
-
-   if (!dig->released)
-     DIG_closeAudio(dig);
 
    AIL_mem_free_lock((void FAR *) dig->samples);
    AIL_mem_free_lock((void FAR *) dig->build_buffer);
@@ -707,9 +683,9 @@ void     AILCALL AIL_API_digital_configuration     (HDIGDRIVER dig, //)
       {
       *format = dig->hw_format;
       }
-   if (config != NULL)
-      {
-      SDL_AudioDriverName(config, 128);
+    if (config != NULL)
+       {
+      *config = '\0';
       }
 }
 
