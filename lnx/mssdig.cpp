@@ -58,7 +58,11 @@ static ALCcontext *dig_context = NULL;
 // OpenAL buffer and source for the digital driver
 // ------------------------------------------------------------------
 
-static ALuint dig_buffer = 0;
+//
+// Two OpenAL buffers used for streaming playback (double buffering)
+//
+
+static ALuint dig_buffers[2] = {0, 0};
 static ALuint dig_source = 0;
 static pthread_t dig_play_thread = 0;
 static void *dig_scratch = NULL;
@@ -66,6 +70,44 @@ static void *dig_scratch = NULL;
 static void *dig_play_thread_proc(void *user);
 
 static void SS_fill(HDIGDRIVER dig, void FAR *lpData);
+
+//
+// OpenAL EFX function pointers and state
+//
+
+typedef ALboolean (AL_APIENTRY *PFN_AL_IsAuxiliaryEffectSlot)(ALuint effectslot);
+typedef void (AL_APIENTRY *PFN_AL_AuxiliaryEffectSlotI)(ALuint effectslot, ALenum param, ALint iValue);
+typedef void (AL_APIENTRY *PFN_AL_AuxiliaryEffectSlotIV)(ALuint effectslot, ALenum param, const ALint *piValues);
+typedef void (AL_APIENTRY *PFN_AL_AuxiliaryEffectSlotF)(ALuint effectslot, ALenum param, ALfloat flValue);
+typedef void (AL_APIENTRY *PFN_AL_AuxiliaryEffectSlotFV)(ALuint effectslot, ALenum param, const ALfloat *pflValues);
+typedef void (AL_APIENTRY *PFN_AL_GetAuxiliaryEffectSlotF)(ALuint effectslot, ALenum param, ALfloat *flValue);
+
+typedef void (AL_APIENTRY *PFN_AL_GenAuxiliaryEffectSlots)(ALsizei n, ALuint *effectslots);
+typedef void (AL_APIENTRY *PFN_AL_DeleteAuxiliaryEffectSlots)(ALsizei n, const ALuint *effectslots);
+
+typedef void (AL_APIENTRY *PFN_AL_GenEffects)(ALsizei n, ALuint *effects);
+typedef void (AL_APIENTRY *PFN_AL_DeleteEffects)(ALsizei n, const ALuint *effects);
+typedef void (AL_APIENTRY *PFN_AL_EffectI)(ALuint effect, ALenum param, ALint iValue);
+typedef void (AL_APIENTRY *PFN_AL_EffectF)(ALuint effect, ALenum param, ALfloat flValue);
+
+static PFN_AL_IsAuxiliaryEffectSlot PFN_alIsEffectiveSlot = NULL;
+static PFN_AL_AuxiliaryEffectSlotI PFN_alAuxiliaryEffectSlotI = NULL;
+static PFN_AL_AuxiliaryEffectSlotIV PFN_alAuxiliaryEffectSlotIV = NULL;
+static PFN_AL_AuxiliaryEffectSlotF PFN_alAuxiliaryEffectSlotF = NULL;
+static PFN_AL_AuxiliaryEffectSlotFV PFN_alAuxiliaryEffectSlotFV = NULL;
+static PFN_AL_GetAuxiliaryEffectSlotF PFN_alGetAuxiliaryEffectSlotF = NULL;
+
+static PFN_AL_GenAuxiliaryEffectSlots PFN_alGenAuxiliaryEffectSlots = NULL;
+static PFN_AL_DeleteAuxiliaryEffectSlots PFN_alDeleteAuxiliaryEffectSlots = NULL;
+
+static PFN_AL_GenEffects PFN_alGenEffects = NULL;
+static PFN_AL_DeleteEffects PFN_alDeleteEffects = NULL;
+static PFN_AL_EffectI PFN_alEffectI = NULL;
+static PFN_AL_EffectF PFN_alEffectF = NULL;
+
+static ALuint dig_aux_slot = 0;
+static ALuint dig_reverb_effect = 0;
+static ALboolean dig_efx_available = AL_FALSE;
 
 //
 // Assembly-language functions
@@ -186,27 +228,87 @@ static void *dig_play_thread_proc(void *user)
          break;
       }
 
-   while (dig->playing && !dig->released)
-   {
+   //
+   // Prime the queue: fill both buffers with the initial mix and queue them
+   //
+
+   for (S32 b = 0; b < 2; b++)
+      {
       SS_fill(dig, dig_scratch);
 
-      alBufferData(dig_buffer,
+      alBufferData(dig_buffers[b],
                    format,
                    dig_scratch,
                    size,
                    dig->DMA_rate);
+      }
 
-      alSourceStop(dig_source);
-      alSourcei(dig_source, AL_BUFFER, dig_buffer);
-      alSourcePlay(dig_source);
+   alSourceQueueBuffers(dig_source, 2, dig_buffers);
+   alSourcePlay(dig_source);
+
+   while (dig->playing && !dig->released)
+   {
+      ALint processed = 0;
+      ALuint buf;
+      ALenum state;
 
       //
-      // Sleep ~buffer duration to avoid busy-loop
+      // Sleep ~half buffer duration between refills so we never starve the
+      // queue; the exact amount is not critical because we react to
+      // AL_BUFFERS_PROCESSED below.
       //
 
       usleep((size * 1000000) /
-             (dig->DMA_rate * dig->channels_per_sample * dig->bytes_per_channel));
+             (dig->DMA_rate * dig->channels_per_sample * dig->bytes_per_channel) / 2);
+
+      alGetSourcei(dig_source, AL_BUFFERS_PROCESSED, &processed);
+
+      //
+      // If a buffer has finished, refill and re-queue it
+      //
+
+      while (processed > 0)
+         {
+         alSourceUnqueueBuffers(dig_source, 1, &buf);
+         --processed;
+
+         SS_fill(dig, dig_scratch);
+
+         alBufferData(buf,
+                      format,
+                      dig_scratch,
+                      size,
+                      dig->DMA_rate);
+
+         alSourceQueueBuffers(dig_source, 1, &buf);
+         }
+
+      //
+      // Make sure the source is still playing (it may have stopped if the
+      // queue ran dry between refills)
+      //
+
+      alGetSourcei(dig_source, AL_SOURCE_STATE, &state);
+
+      if (state != AL_PLAYING)
+         {
+         alSourcePlay(dig_source);
+         }
    }
+
+   //
+   // Stop playback and discard any buffers still queued
+   //
+
+   alSourceStop(dig_source);
+
+   ALint queued = 0;
+   alGetSourcei(dig_source, AL_BUFFERS_QUEUED, &queued);
+   if (queued > 0)
+      {
+      ALuint bufs[8];
+      alSourceUnqueueBuffers(dig_source, queued, bufs);
+      }
 
    return NULL;
 }
@@ -387,10 +489,172 @@ void SS_SDLAudioMix(void *userdata, unsigned char *stream, int len)
 
    stream_background();
 
-   // check all the buffer status's
-   SS_serve(dig, stream);
+// check all the buffer status's
+    SS_serve(dig, stream);
+ }
+
+
+//############################################################################
+//##                                                                        ##
+//## OpenAL EFX initialization and shutdown                                ##
+//##                                                                        ##
+//############################################################################
+
+static S32 EFX_LoadFunctionPointers(void)
+{
+    if (!alcIsExtensionPresent(dig_device, "ALC_EXT_EFX"))
+    {
+        return 0;
+    }
+
+    if (!alIsExtensionPresent("AL_EXT_EFX"))
+    {
+        return 0;
+    }
+
+    PFN_alIsEffectiveSlot = (PFN_AL_IsAuxiliaryEffectSlot) alGetProcAddress("alIsAuxiliaryEffectSlot");
+    PFN_alAuxiliaryEffectSlotI = (PFN_AL_AuxiliaryEffectSlotI) alGetProcAddress("alAuxiliaryEffectSloti");
+    PFN_alAuxiliaryEffectSlotIV = (PFN_AL_AuxiliaryEffectSlotIV) alGetProcAddress("alAuxiliaryEffectSlotiv");
+    PFN_alAuxiliaryEffectSlotF = (PFN_AL_AuxiliaryEffectSlotF) alGetProcAddress("alAuxiliaryEffectSlotf");
+    PFN_alAuxiliaryEffectSlotFV = (PFN_AL_AuxiliaryEffectSlotFV) alGetProcAddress("alAuxiliaryEffectSlotfv");
+    PFN_alGetAuxiliaryEffectSlotF = (PFN_AL_GetAuxiliaryEffectSlotF) alGetProcAddress("alGetAuxiliaryEffectSlotf");
+
+    PFN_alGenAuxiliaryEffectSlots = (PFN_AL_GenAuxiliaryEffectSlots) alGetProcAddress("alGenAuxiliaryEffectSlots");
+    PFN_alDeleteAuxiliaryEffectSlots = (PFN_AL_DeleteAuxiliaryEffectSlots) alGetProcAddress("alDeleteAuxiliaryEffectSlots");
+    PFN_alGenEffects = (PFN_AL_GenEffects) alGetProcAddress("alGenEffects");
+    PFN_alDeleteEffects = (PFN_AL_DeleteEffects) alGetProcAddress("alDeleteEffects");
+    PFN_alEffectI = (PFN_AL_EffectI) alGetProcAddress("alEffecti");
+    PFN_alEffectF = (PFN_AL_EffectF) alGetProcAddress("alEffectf");
+
+    if (!PFN_alIsEffectiveSlot || !PFN_alAuxiliaryEffectSlotI || !PFN_alAuxiliaryEffectSlotIV ||
+        !PFN_alAuxiliaryEffectSlotF || !PFN_alAuxiliaryEffectSlotFV || !PFN_alGetAuxiliaryEffectSlotF)
+    {
+        return 0;
+    }
+
+    if (!PFN_alGenAuxiliaryEffectSlots || !PFN_alDeleteAuxiliaryEffectSlots ||
+        !PFN_alGenEffects || !PFN_alDeleteEffects || !PFN_alEffectI || !PFN_alEffectF)
+    {
+        return 0;
+    }
+
+    return 1;
 }
 
+static void EFX_Configure(HDIGDRIVER dig);
+
+static S32 EFX_Initialize(HDIGDRIVER dig)
+{
+    if (!EFX_LoadFunctionPointers())
+    {
+        dig_efx_available = AL_FALSE;
+        return 0;
+    }
+
+    ALenum error = alGetError();
+    (void)error;
+
+    PFN_alGenAuxiliaryEffectSlots(1, &dig_aux_slot);
+    if (alGetError() != AL_NO_ERROR || dig_aux_slot == 0)
+    {
+        dig_efx_available = AL_FALSE;
+        return 0;
+    }
+
+    PFN_alGenEffects(1, &dig_reverb_effect);
+    if (alGetError() != AL_NO_ERROR || dig_reverb_effect == 0)
+    {
+        PFN_alDeleteAuxiliaryEffectSlots(1, &dig_aux_slot);
+        dig_aux_slot = 0;
+        dig_efx_available = AL_FALSE;
+        return 0;
+    }
+
+    PFN_alEffectI(dig_reverb_effect, AL_EFFECT_TYPE, AL_EFFECT_REVERB);
+    if (alGetError() != AL_NO_ERROR)
+    {
+        PFN_alDeleteEffects(1, &dig_reverb_effect);
+        PFN_alDeleteAuxiliaryEffectSlots(1, &dig_aux_slot);
+        dig_reverb_effect = 0;
+        dig_aux_slot = 0;
+        dig_efx_available = AL_FALSE;
+        return 0;
+    }
+
+    PFN_alAuxiliaryEffectSlotI(dig_aux_slot, AL_EFFECTSLOT_EFFECT, (ALint)dig_reverb_effect);
+    if (alGetError() != AL_NO_ERROR)
+    {
+        PFN_alDeleteEffects(1, &dig_reverb_effect);
+        PFN_alDeleteAuxiliaryEffectSlots(1, &dig_aux_slot);
+        dig_reverb_effect = 0;
+        dig_aux_slot = 0;
+        dig_efx_available = AL_FALSE;
+        return 0;
+    }
+
+    dig_efx_available = AL_TRUE;
+
+    if (dig != NULL)
+    {
+        EFX_Configure(dig);
+    }
+
+    return 1;
+}
+
+static void EFX_Configure(HDIGDRIVER dig)
+{
+    if (!dig_efx_available)
+    {
+        return;
+    }
+
+    if (dig == NULL)
+    {
+        return;
+    }
+
+    ALfloat decay_time = dig->reverb_time > 0.0f ? dig->reverb_time : 1.49f;
+    ALfloat damping = dig->reverb_damping > 0.0f ? dig->reverb_damping : 0.5f;
+    ALfloat predelay = dig->reverb_predelay > 0.0f ? dig->reverb_predelay : 0.007f;
+    ALfloat gain = dig->master_wet > 0.0f ? dig->master_wet : 1.0f;
+
+    PFN_alEffectF(dig_reverb_effect, AL_REVERB_DECAY_TIME, decay_time);
+    PFN_alEffectF(dig_reverb_effect, AL_REVERB_DECAY_HFRATIO, damping);
+    PFN_alEffectF(dig_reverb_effect, AL_REVERB_REFLECTIONS_DELAY, predelay);
+    PFN_alEffectF(dig_reverb_effect, AL_REVERB_GAIN, gain);
+
+    PFN_alAuxiliaryEffectSlotF(dig_aux_slot, AL_EFFECTSLOT_GAIN, gain);
+}
+
+static void EFX_Shutdown(void)
+{
+    if (!dig_efx_available)
+    {
+        return;
+    }
+
+    if (dig_reverb_effect != 0)
+    {
+        PFN_alDeleteEffects(1, &dig_reverb_effect);
+        dig_reverb_effect = 0;
+    }
+
+    if (dig_aux_slot != 0)
+    {
+        PFN_alDeleteAuxiliaryEffectSlots(1, &dig_aux_slot);
+        dig_aux_slot = 0;
+    }
+
+    dig_efx_available = AL_FALSE;
+
+    PFN_alIsEffectiveSlot = NULL;
+    PFN_alAuxiliaryEffectSlotI = NULL;
+    PFN_alAuxiliaryEffectSlotIV = NULL;
+    PFN_alAuxiliaryEffectSlotF = NULL;
+    PFN_alAuxiliaryEffectSlotFV = NULL;
+    PFN_alGetAuxiliaryEffectSlotF = NULL;
+}
 
 //############################################################################
 //##                                                                        ##
@@ -447,12 +711,25 @@ dig = (HDIGDRIVER) AIL_mem_alloc_lock(sizeof(struct _DIG_DRIVER));
           return NULL;
           }
 
-       alcMakeContextCurrent(dig_context);
+alcMakeContextCurrent(dig_context);
 
-       // Create OpenAL buffer and source for this driver
-       alGenBuffers(1, &dig_buffer);
-       alGenSources(1, &dig_source);
-       }
+        // Create two OpenAL buffers for double-buffered streaming
+        alGenBuffers(2, dig_buffers);
+        alGenSources(1, &dig_source);
+
+        //
+        // Initialize EFX auxiliary effect resources if available
+        //
+        EFX_Initialize(dig);
+
+        //
+        // Attach EFX auxiliary effect slot to the source if EFX is available
+        //
+        if (dig_efx_available)
+        {
+            alSource3i(dig_source, AL_AUXILIARY_SEND_FILTER, (ALint)dig_aux_slot, 0, AL_FILTER_NULL);
+        }
+        }
 
     // OpenAL device and context are active
     
@@ -698,7 +975,25 @@ void AILCALL AIL_API_close_digital_driver(HDIGDRIVER dig)
    // Unlink from foreground service chain
    //
 
-AIL_primary_digital_driver(NULL);
+   AIL_primary_digital_driver(NULL);
+
+   //
+   // Clean up EFX auxiliary effect resources if available
+   //
+   if (dig_efx_available)
+   {
+      alSourceStop(dig_source);
+      alDeleteSources(1, &dig_source);
+      dig_source = 0;
+      
+      PFN_alDeleteEffects(1, &dig_reverb_effect);
+      dig_reverb_effect = 0;
+      
+      PFN_alDeleteAuxiliaryEffectSlots(1, &dig_aux_slot);
+      dig_aux_slot = 0;
+      
+      dig_efx_available = AL_FALSE;
+    }
 
     //
     // OpenAL cleanup
@@ -711,10 +1006,11 @@ AIL_primary_digital_driver(NULL);
        dig_source = 0;
        }
 
-    if (dig_buffer != 0)
+    if (dig_buffers[0] != 0 || dig_buffers[1] != 0)
        {
-       alDeleteBuffers(1, &dig_buffer);
-       dig_buffer = 0;
+       alDeleteBuffers(2, dig_buffers);
+       dig_buffers[0] = 0;
+       dig_buffers[1] = 0;
        }
 
     if (dig_context != NULL)
@@ -731,6 +1027,18 @@ AIL_primary_digital_driver(NULL);
        }
 
     //
+    // Close driver and free resources
+    //
+
+    AIL_mem_free_lock((void FAR *) dig->samples);
+    AIL_mem_free_lock((void FAR *) dig->build_buffer);
+    AIL_mem_free_lock((void FAR *) dig->reverb_build_buffer);
+
+    MSSLockedDecrement( SS_servicing );
+
+    MSSLockedDecrement(disable_callbacks);
+
+    AIL_mem_free_lock(dig);
     // Close driver and free resources
     //
 

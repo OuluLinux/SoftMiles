@@ -39,6 +39,11 @@
 
 #include "imssapi.h"
 
+#ifdef HAVE_FLUIDSYNTH
+#include <fluidsynth.h>
+
+#endif
+
 // Some defines to get the code up and running
 #define WINAPI
 #define BYTE unsigned char
@@ -57,6 +62,18 @@
 #define UNLOCKED  0
 #define LOCKED    1
 #define PROTECTED 2
+
+//
+// FluidSynth global / static members
+//
+#ifdef HAVE_FLUIDSYNTH
+
+fluid_settings_t* settings = NULL;
+fluid_synth_t* synth = NULL;
+fluid_audio_driver_t* adriver = NULL;
+int sf_id = -1;
+
+#endif
 
 //
 // Tag setting macro
@@ -97,10 +114,46 @@ static U8 const  FAR *event;
 //############################################################################
 
 static void XMI_MIDI_message(HMDIDRIVER mdi, //)
-                                    S32            status,
-                                    S32            d1,
-                                    S32            d2)
+                                     S32            status,
+                                     S32            d1,
+                                     S32            d2)
 {
+#ifdef HAVE_FLUIDSYNTH
+   if (synth == NULL)
+      return;
+
+   S32 ch = status & 0x0f;
+   S32 st = status & 0xf0;
+
+   switch (st)
+      {
+      case EV_NOTE_OFF:
+         fluid_synth_noteoff(synth, ch, d1);
+         break;
+
+      case EV_NOTE_ON:
+         if (d2 == 0)
+            fluid_synth_noteoff(synth, ch, d1);
+         else
+            fluid_synth_noteon(synth, ch, d1, d2);
+         break;
+
+      case EV_CONTROL:
+if (d1 == PATCH_BANK_SEL)
+             fluid_synth_bank_select(synth, ch, d2);
+         else
+            fluid_synth_cc(synth, ch, d1, d2);
+         break;
+
+      case EV_PROGRAM:
+         fluid_synth_program_change(synth, ch, d1);
+         break;
+
+      case EV_PITCH:
+         fluid_synth_pitch_bend(synth, ch, (d2 << 7) | d1);
+         break;
+      }
+#else
    U32 dwMsg;
 
    dwMsg = (status & 0xff) | ((d1 & 0x7f) << 8) | ((d2 & 0x7f) << 16);
@@ -112,23 +165,19 @@ static void XMI_MIDI_message(HMDIDRIVER mdi, //)
          midiOutShortMsg(mdi->hMidiOut, dwMsg);
          }
 
-      //
-      // If requested, send every MIDI Note Off message twice to help
-      // low-end MIDI interfaces like Sound Blasters get the message
-      //
-
       if (AIL_preference[MDI_DOUBLE_NOTE_OFF])
          {
          if ( ((status & 0xf0) == EV_NOTE_OFF)  ||
               (((status & 0xf0) == EV_NOTE_ON) && (d2 == 0)))
-               {
-               if (mdi->deviceid != MIDI_NULL_DRIVER)
-                  {  
-                  midiOutShortMsg(mdi->hMidiOut, dwMsg);
-                  }
+            {
+            if (mdi->deviceid != MIDI_NULL_DRIVER)
+               {  
+               midiOutShortMsg(mdi->hMidiOut, dwMsg);
                }
+            }
          }
       }
+#endif
 }
 
 //############################################################################
@@ -141,85 +190,84 @@ static void XMI_sysex_message(HMDIDRIVER mdi, //)
                                      U8 const    FAR *message,
                                      S32        size)
 {
-#ifndef IS_LINUX
-   U8 const FAR *ptr;
-   S32 i;
-
-   //
-   // Get # of bytes in VLN length specifier
-   //
-
-   ptr = (U8 FAR *) message + 1;
-
-   XMI_read_VLN(&ptr);
-
-   //
-   // Get size of message less VLN length
-   //
-
-   size = (size - AIL_ptr_dif(ptr, message)) + 1;
-
-   //
-   // Copy and transmit message
-   //
-
-   *(U8 FAR *) mdi->mhdr->lpData = *message;
-
-   size = min(size, AIL_preference[MDI_SYSEX_BUFFER_SIZE]);
-
-   AIL_memcpy (((U8 FAR *) mdi->mhdr->lpData) + 1,
-               ptr,
-               size);
-
-   //
-   // Send to channel-voice message trap as series of SYSEX_BYTE pseudo-
-   // control events
-   //
-
-   if (mdi->event_trap != NULL)
+#ifdef HAVE_FLUIDSYNTH
+   if (synth != NULL)
       {
-      for (i=0; i < size; i++)
+       fluid_synth_sysex(synth, (const char *)message, size, NULL, NULL, NULL, 0);
+      }
+#else
+   #ifndef IS_LINUX
+      U8 const FAR *ptr;
+      S32 i;
+
+      //
+      // Get # of bytes in VLN length specifier
+      //
+      ptr = (U8 FAR *) message + 1;
+
+      XMI_read_VLN(&ptr);
+
+      //
+      // Get size of message less VLN length
+      //
+      size = (size - AIL_ptr_dif(ptr, message)) + 1;
+
+      //
+      // Copy and transmit message
+      //
+      *(U8 FAR *) mdi->mhdr->lpData = *message;
+
+      size = min(size, AIL_preference[MDI_SYSEX_BUFFER_SIZE]);
+
+      AIL_memcpy (((U8 FAR *) mdi->mhdr->lpData) + 1,
+                 ptr,
+                 size);
+
+      //
+      // Send to channel-voice message trap as series of SYSEX_BYTE pseudo-
+      // control events
+      //
+      if (mdi->event_trap != NULL)
          {
-         S32 result;
-
-         U8 val = ((U8 FAR *) mdi->mhdr->lpData)[i];
-         U8 ch  = 0;
-
-         //
-         // Send any data bytes > 0x80 on channel 2 with high bit masked,
-         // all others on channel 1
-         //
-
-         if (val > 0x80)
+         for (i=0; i < size; i++)
             {
-            val &= 0x7f;
-            ch = 1;
+            S32 result;
+
+            U8 val = ((U8 FAR *) mdi->mhdr->lpData)[i];
+            U8 ch  = 0;
+
+            //
+            // Send any data bytes > 0x80 on channel 2 with high bit masked,
+            // all others on channel 1
+            //
+            if (val > 0x80)
+               {
+               val &= 0x7f;
+               ch = 1;
+               }
+
+            MSS_do_cb5_with_ret(result, (AILEVENTCB), mdi->event_trap,
+               mdi->callingDS,
+               mdi,NULL,EV_CONTROL | ch,SYSEX_BYTE,val);
             }
-
-         MSS_do_cb5_with_ret(result, (AILEVENTCB), mdi->event_trap,
-            mdi->callingDS,
-            mdi,NULL,EV_CONTROL | ch,SYSEX_BYTE,val);
          }
-      }
+      //
+      // Transmit to driver
+      //
+      mdi->mhdr->dwBufferLength = size;
 
-   //
-   // Transmit to driver
-   //
-
-   mdi->mhdr->dwBufferLength = size;
-
-   if (!mdi->released)
-      {
-      if (mdi->deviceid != MIDI_NULL_DRIVER)
+      if (!mdi->released)
          {
-         midiOutLongMsg(mdi->hMidiOut,
-                        mdi->mhdr,
-                        sizeof(MIDIHDR));
+         if (mdi->deviceid != MIDI_NULL_DRIVER)
+            {
+            midiOutLongMsg(mdi->hMidiOut,
+                           mdi->mhdr,
+                           sizeof(MIDIHDR));
+            }
          }
-      }
+   #endif
 #endif
-}
-
+}      //      ptr = (U8 FAR *) message + 1;      XMI_read_VLN(&ptr);      //      // Get size of message less VLN length      //      size = (size - AIL_ptr_dif(ptr, message)) + 1;      //      // Copy and transmit message      //      *(U8 FAR *) mdi->mhdr->lpData = *message;      size = min(size, AIL_preference[MDI_SYSEX_BUFFER_SIZE]);      AIL_memcpy (((U8 FAR *) mdi->mhdr->lpData) + 1,                 ptr,                 size);      //      // Send to channel-voice message trap as series of SYSEX_BYTE pseudo-      // control events      //      if (mdi->event_trap != NULL)         {         for (i=0; i < size; i++)            {            S32 result;            U8 val = ((U8 FAR *) mdi->mhdr->lpData)[i];            U8 ch  = 0;            //            // Send any data bytes > 0x80 on channel 2 with high bit masked,            // all others on channel 1            //            if (val > 0x80)               {               val &= 0x7f;               ch = 1;               }            MSS_do_cb5_with_ret(result, (AILEVENTCB), mdi->event_trap,               mdi->callingDS,               mdi,NULL,EV_CONTROL | ch,SYSEX_BYTE,val);            }         }      //      // Transmit to driver      //      mdi->mhdr->dwBufferLength = size;      if (!mdi->released)         {         if (mdi->deviceid != MIDI_NULL_DRIVER)            {            midiOutLongMsg(mdi->hMidiOut,                           mdi->mhdr,                           sizeof(MIDIHDR));            }         }   #endif#endif}
 //############################################################################
 //##                                                                        ##
 //## Read control log value                                                 ##
@@ -2214,6 +2262,29 @@ void AILCALL AIL_API_close_XMIDI_driver(HMDIDRIVER mdi)
          }
       }
 
+#ifdef HAVE_FLUIDSYNTH
+   //
+   // Cleanup FluidSynth
+   //
+   if (adriver != NULL)
+      {
+      delete_fluid_audio_driver(adriver);
+      adriver = NULL;
+      }
+
+   if (synth != NULL)
+      {
+      delete_fluid_synth(synth);
+      synth = NULL;
+      }
+
+   if (settings != NULL)
+      {
+      delete_fluid_settings(settings);
+      settings = NULL;
+      }
+#endif
+
    //
    // Stop sequencer timer service
    //
@@ -2412,18 +2483,78 @@ HMDIDRIVER AILCALL AIL_API_open_XMIDI_driver(U32 flags)
          return r;
          }
 
-      if (lphMidiOut)
-         {
-         *lphMidiOut = &mdi->hMidiOut;
-         }
+       if (lphMidiOut)
+          {
+          *lphMidiOut = &mdi->hMidiOut;
+          }
       }
+   #endif
+
+#ifdef HAVE_FLUIDSYNTH
+    //
+    // Initialize FluidSynth audio engine
+    //
+
+    {
+       char const *sf_paths[] = {
+          "/usr/share/sounds/sf2/FluidR3_GM.sf2",
+          "/usr/share/soundfonts/FluidR3_GM.sf2",
+          "/usr/share/sounds/sf2/default.sf2",
+          "/usr/share/soundfonts/default.sf2",
+          NULL
+       };
+       S32 n;
+
+       settings = new_fluid_settings();
+
+       if (settings == NULL)
+          {
+          AIL_set_error("FluidSynth: failed to create settings.");
+          }
+       else
+          {
+          fluid_settings_setstr(settings, "audio.driver", "pulseaudio");
+          fluid_settings_setnum(settings, "synth.gain", 0.5);
+
+          synth = new_fluid_synth(settings);
+
+          if (synth == NULL)
+             {
+             AIL_set_error("FluidSynth: failed to create synth.");
+             }
+          else
+             {
+             adriver = new_fluid_audio_driver(settings, synth);
+
+             if (adriver == NULL)
+                {
+                AIL_set_error("FluidSynth: failed to create audio driver.");
+                }
+
+             for (n=0; sf_paths[n] != NULL; n++)
+                {
+                sf_id = fluid_synth_sfload(synth, sf_paths[n], 1);
+
+                if (sf_id != FLUID_FAILED)
+                   {
+                   break;
+                   }
+                }
+
+             if (sf_id == FLUID_FAILED)
+                {
+                AIL_set_error("FluidSynth: failed to load soundfont.");
+                }
+             }
+          }
+    }
 #endif
 
-   //
-   // Allocate SEQUENCE structures for driver and set params
-   //
+    //
+    // Allocate SEQUENCE structures for driver and set params
+    //
 
-   mdi->n_sequences = AIL_preference[MDI_SEQUENCES];
+    mdi->n_sequences = AIL_preference[MDI_SEQUENCES];
 
    mdi->sequences = AIL_mem_alloc_lock(sizeof(struct _SEQUENCE) * mdi->n_sequences);
 
