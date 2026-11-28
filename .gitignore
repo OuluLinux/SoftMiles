@@ -1,0 +1,38 @@
+# Build system artifacts from Autoconf/Automake/Libtool
+*.acf
+*config.log
+*config.out
+*libtool.conf
+*makefile.in
+*build/
+
+# Compiled objects
+*.o
+*.obj
+
+# Static and shared libraries
+*.a
+*.so
+*.dylib
+
+# Preprocessor definitions
+*.def
+
+# Assembly sources
+*.asm
+*.inc
+
+# Windows-specific (not applicable to Linux)
+win/
+*.vcxproj
+*.def
+
+# IDE / editor files
+.vscode/
+.idea/
+*.sublime-workspace
+
+# OS-generated files
+memslot.txt
+MEMFILE.C
+*.mem

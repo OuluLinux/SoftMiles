@@ -1,0 +1,39 @@
+SOFTMILES - LICENSE
+
+SoftMiles is a Linux port of the Miles Sound System (MSS), version 6.5c
+(2002-07-19), originally published by RAD Game Tools (now part of Epic Games).
+
+This package is provided for educational, preservation, and modding purposes
+only. RAD Game Tools reserve to itself any licensing, including, but not
+restricted to, commercial use.
+
+This package is intended for software preservationists to be used as a
+repository to softwares already distributed with Miles. The intention is
+backward compatibility. Developers who already used Miles in older games or
+applications can continue to maintain, update, or fix those products. This
+prevents old software from breaking or becoming unusable.
+
+This package is available now because Miles is retired as a commercial product,
+thus being in exemption of conflict with the ongoing business activities by RAD
+Game Tools. Because Miles is retired, making it available for maintenance of
+older software does not interfere with the company's commercial interests.
+
+RAD Game Tools explicitly does not want new projects to use Miles. Since it is
+no longer a commercial product and they have retired it, they do not provide
+support, updates, or licenses for new development. Any new software relying on
+it would be unsupported and legally gray.
+
+RAD Game Tools still reserves exclusively to itself any possibility of
+relicensing or sublicensing, which actually is not commercial in anyway. This
+project is published internally under administrative act by SIGMA Technology
+Group.
+
+Miles Sound System is (c) 1991-2002 RAD Game Tools. Any additional effort for
+maintenance is (c) 2011-2017 SIGMA FEDERATION. All rights reserved; to their
+respective elaborators and collaborators.
+
+For juridic affairs, Procuradoria Federal: juridic@sigmaco.org.
+
+For administrative contact, Archivo Federal: archivo@sigmaco.org.
+
+For technical contact, SIGMA Technology Group: tech@sigmaco.org.
