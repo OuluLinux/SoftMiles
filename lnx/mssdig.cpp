@@ -43,6 +43,30 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#include <AL/al.h>
+#include <AL/alc.h>
+#include <AL/efx.h>
+
+// ------------------------------------------------------------------
+// OpenAL device and context (global for the lifetime of the driver)
+// ------------------------------------------------------------------
+
+static ALCdevice *dig_device = NULL;
+static ALCcontext *dig_context = NULL;
+
+// ------------------------------------------------------------------
+// OpenAL buffer and source for the digital driver
+// ------------------------------------------------------------------
+
+static ALuint dig_buffer = 0;
+static ALuint dig_source = 0;
+static pthread_t dig_play_thread = 0;
+static void *dig_scratch = NULL;
+
+static void *dig_play_thread_proc(void *user);
+
+static void SS_fill(HDIGDRIVER dig, void FAR *lpData);
+
 //
 // Assembly-language functions
 //
@@ -105,12 +129,86 @@ void AILCALL SS_start_DIG_driver_playback(HDIGDRIVER dig)
       }
 
    //
-   // Set playing flag
+   // Allocate scratch output buffer if not present
+   //
+
+   if (dig_scratch == NULL)
+      {
+      dig_scratch = malloc(dig->buffer_size);
+
+      if (dig_scratch == NULL)
+         {
+         AIL_set_error("Could not allocate OpenAL scratch buffer.");
+
+         dig->playing = 0;
+
+         return;
+         }
+      }
+
+   //
+   // Start playback
    //
 
    dig->playing = 1;
 
-   /* OpenAL backend will resume playback here */
+   pthread_create(&dig_play_thread, NULL, dig_play_thread_proc, dig);
+}
+
+//############################################################################
+//##                                                                        ##
+//## Background playback thread: mix and feed OpenAL                        ##
+//##                                                                        ##
+//############################################################################
+
+static void *dig_play_thread_proc(void *user)
+{
+   HDIGDRIVER dig = (HDIGDRIVER) user;
+   S32        size = dig->buffer_size;
+   ALenum     format;
+
+   switch (dig->hw_format)
+      {
+      case DIG_F_STEREO_16:
+         format = AL_FORMAT_STEREO16;
+         break;
+
+      case DIG_F_MONO_16:
+         format = AL_FORMAT_MONO16;
+         break;
+
+      case DIG_F_STEREO_8:
+         format = AL_FORMAT_STEREO8;
+         break;
+
+      default:
+         format = AL_FORMAT_MONO8;
+         break;
+      }
+
+   while (dig->playing && !dig->released)
+   {
+      SS_fill(dig, dig_scratch);
+
+      alBufferData(dig_buffer,
+                   format,
+                   dig_scratch,
+                   size,
+                   dig->DMA_rate);
+
+      alSourceStop(dig_source);
+      alSourcei(dig_source, AL_BUFFER, dig_buffer);
+      alSourcePlay(dig_source);
+
+      //
+      // Sleep ~buffer duration to avoid busy-loop
+      //
+
+      usleep((size * 1000000) /
+             (dig->DMA_rate * dig->channels_per_sample * dig->bytes_per_channel));
+   }
+
+   return NULL;
 }
 
 //############################################################################
@@ -121,18 +219,33 @@ void AILCALL SS_start_DIG_driver_playback(HDIGDRIVER dig)
 
 static void SS_stop_DIG_driver_playback(HDIGDRIVER dig)
 {
-   if (!dig->playing)
-      {
-      return;
-      }
+    if (!dig->playing)
+       {
+       return;
+       }
 
-   //
-   // Stop playback ASAP and return all buffers
-   //
+    //
+    // Stop playback ASAP and return all buffers
+    //
 
-   dig->playing = 0;
+    dig->playing = 0;
 
-   /* OpenAL backend will pause playback here */
+    if (dig_play_thread != 0)
+       {
+       pthread_join(dig_play_thread, NULL);
+       dig_play_thread = 0;
+       }
+
+    if (dig_source != 0)
+       {
+       alSourceStop(dig_source);
+       }
+
+    if (dig_scratch != NULL)
+       {
+       free(dig_scratch);
+       dig_scratch = NULL;
+       }
 }
 
 //############################################################################
@@ -294,14 +407,55 @@ HDIGDRIVER AILCALL AIL_API_open_digital_driver(U32 frequency, S32 bits, S32 chan
    // Allocate memory for DIG_DRIVER structure
    //
 
-   dig = (HDIGDRIVER) AIL_mem_alloc_lock(sizeof(struct _DIG_DRIVER));
+dig = (HDIGDRIVER) AIL_mem_alloc_lock(sizeof(struct _DIG_DRIVER));
 
-   if (dig == NULL)
-      {
-      AIL_set_error("Could not allocate memory for driver descriptor.");
+    if (dig == NULL)
+       {
+       AIL_set_error("Could not allocate memory for driver descriptor.");
 
-      return NULL;
-      }
+       return NULL;
+       }
+
+    //
+    // OpenAL device and context setup (initialize once per process)
+    //
+
+    if (dig_device == NULL)
+       {
+       dig_device = alcOpenDevice(NULL);
+
+       if (dig_device == NULL)
+          {
+          AIL_set_error("Could not open OpenAL device.");
+
+          AIL_mem_free_lock(dig);
+
+          return NULL;
+          }
+
+       dig_context = alcCreateContext(dig_device, NULL);
+
+       if (dig_context == NULL)
+          {
+          AIL_set_error("Could not create OpenAL context.");
+
+          alcCloseDevice(dig_device);
+          dig_device = NULL;
+
+          AIL_mem_free_lock(dig);
+
+          return NULL;
+          }
+
+       alcMakeContextCurrent(dig_context);
+
+       // Create OpenAL buffer and source for this driver
+       alGenBuffers(1, &dig_buffer);
+       alGenSources(1, &dig_source);
+       }
+
+    // OpenAL device and context are active
+    
 
    //
    // Explicitly initialize all DIG_DRIVER fields to NULL/0
@@ -544,11 +698,41 @@ void AILCALL AIL_API_close_digital_driver(HDIGDRIVER dig)
    // Unlink from foreground service chain
    //
 
-   AIL_primary_digital_driver(NULL);
+AIL_primary_digital_driver(NULL);
 
-   //
-   // Close driver and free resources
-   //
+    //
+    // OpenAL cleanup
+    //
+
+    if (dig_source != 0)
+       {
+       alSourceStop(dig_source);
+       alDeleteSources(1, &dig_source);
+       dig_source = 0;
+       }
+
+    if (dig_buffer != 0)
+       {
+       alDeleteBuffers(1, &dig_buffer);
+       dig_buffer = 0;
+       }
+
+    if (dig_context != NULL)
+       {
+       alcMakeContextCurrent(NULL);
+       alcDestroyContext(dig_context);
+       dig_context = NULL;
+       }
+
+    if (dig_device != NULL)
+       {
+       alcCloseDevice(dig_device);
+       dig_device = NULL;
+       }
+
+    //
+    // Close driver and free resources
+    //
 
    AIL_mem_free_lock((void FAR *) dig->samples);
    AIL_mem_free_lock((void FAR *) dig->build_buffer);
