@@ -26,9 +26,20 @@ PKG_CHECK_MODULES([OPENAL],[openal >= 1.19],
   [],
   [AC_MSG_ERROR([OpenAL Soft required for Linux build])])
 
-PKG_CHECK_MODULES([FLUIDSYNTH],[fluidsynth >= 2.0],
-  [have_fluidsynth=yes],
-  [have_fluidsynth=no])
+AC_ARG_WITH([fluidsynth],
+  [AS_HELP_STRING([--without-fluidsynth], [disable FluidSynth MIDI support])],
+  [],
+  [with_fluidsynth=check])
+
+AS_IF([test "x$with_fluidsynth" != "xno"], [
+  PKG_CHECK_MODULES([FLUIDSYNTH],[fluidsynth >= 2.0],
+    [have_fluidsynth=yes],
+    [have_fluidsynth=no
+     AS_IF([test "x$with_fluidsynth" = "xyes"],
+       [AC_MSG_ERROR([FluidSynth requested but not found])])
+    ])
+], [have_fluidsynth=no])
+
 AM_CONDITIONAL([HAVE_FLUIDSYNTH],[test "$have_fluidsynth" = yes])
 if test "$have_fluidsynth" = yes; then
   AC_DEFINE([HAVE_FLUIDSYNTH], [1], [Define to 1 if FluidSynth >= 2.0 is available])

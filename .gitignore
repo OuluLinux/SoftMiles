@@ -5,6 +5,8 @@
 /Makefile.in
 /aclocal.m4
 /autom4te.cache/
+/config.guess
+/config.sub
 /config.log
 /config.status
 /config.h
@@ -18,9 +20,11 @@
 /compile
 /ar-lib
 /m4/
-/.deps/
+.deps/
+.dirstamp
 /.libs/
 /mss.pc
+.kilo/
 
 # Libtool object files
 *.lo
