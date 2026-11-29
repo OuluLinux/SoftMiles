@@ -8,6 +8,7 @@ libmss_la_SOURCES = \
   lnx/msscd.c \
   lnx/mssxmidi.c \
   lnx/msssys.c \
+  lnx/msscore.c \
   lnx/mssinput.cpp \
   lnx/cleanup.c \
   shared/rib.cpp \
@@ -25,8 +26,14 @@ libmss_la_SOURCES = \
   shared/dls1pars.cpp \
   shared/dlsfile.cpp \
   shared/mssadpcm.cpp \
+  shared/mssmix.c \
+  shared/mssmflush.c \
   shared/mssstrm.cpp \
-  shared/dls1syn.cpp
+  shared/dls1syn.cpp \
+  shared/mssmmmx.c \
+  shared/mssminit.c \
+  shared/mssmmerge.c \
+  shared/decodapcm.c
 
 libmss_la_CPPFLAGS = $(OPENAL_CFLAGS) $(FLUIDSYNTH_CFLAGS) -I$(top_srcdir)/shared -I$(top_srcdir)/include
 libmss_la_LIBADD = $(OPENAL_LIBS)
