@@ -17,6 +17,20 @@
 
 #include "mss.h"
 #include "imssapi.h"
+#include <time.h>
+#include <sys/time.h>
+#include <stdarg.h>
+#include <stdio.h>
+
+/*############################################################################
+##                                                                          ##
+##  Remaining Service Wrappers                                                          ##
+##                                                                          ##
+##  Bare AIL_* symbols without AIL_API_* counterparts get minimal stubs or       ##
+##  thin delegations to the closest AIL_API_* implementation.                    ##
+##                                                                          ##
+###########################################################################*/
+
 
 /*############################################################################
 ##                                                                          ##
@@ -524,3 +538,457 @@ void    AILCALL AIL_set_stream_ms_position(HSTREAM stream, S32 milliseconds)
  ##  Sample Management End                                                   ##
  ##                                                                          ##
  ############################################################################*/
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Sequence Services                                                        ##
+ ##                                                                          ##
+ ############################################################################*/
+
+HSEQUENCE AILCALL AIL_allocate_sequence_handle(HMDIDRIVER mdi)
+{
+   return AIL_API_allocate_sequence_handle(mdi);
+}
+
+void AILCALL AIL_release_sequence_handle(HSEQUENCE S)
+{
+   AIL_API_release_sequence_handle(S);
+}
+
+S32 AILCALL AIL_init_sequence(HSEQUENCE S, void const FAR *start, S32 sequence_num)
+{
+   return AIL_API_init_sequence(S, start, sequence_num);
+}
+
+void AILCALL AIL_start_sequence(HSEQUENCE S)
+{
+   AIL_API_start_sequence(S);
+}
+
+void AILCALL AIL_stop_sequence(HSEQUENCE S)
+{
+   AIL_API_stop_sequence(S);
+}
+
+void AILCALL AIL_resume_sequence(HSEQUENCE S)
+{
+   AIL_API_resume_sequence(S);
+}
+
+void AILCALL AIL_end_sequence(HSEQUENCE S)
+{
+   AIL_API_end_sequence(S);
+}
+
+void AILCALL AIL_set_sequence_tempo(HSEQUENCE S, S32 tempo, S32 milliseconds)
+{
+   AIL_API_set_sequence_tempo(S, tempo, milliseconds);
+}
+
+void AILCALL AIL_set_sequence_volume(HSEQUENCE S, S32 volume, S32 milliseconds)
+{
+   AIL_API_set_sequence_volume(S, volume, milliseconds);
+}
+
+void AILCALL AIL_set_sequence_loop_count(HSEQUENCE S, S32 loop_count)
+{
+   AIL_API_set_sequence_loop_count(S, loop_count);
+}
+
+U32 AILCALL AIL_sequence_status(HSEQUENCE S)
+{
+   return AIL_API_sequence_status(S);
+}
+
+S32 AILCALL AIL_sequence_tempo(HSEQUENCE S)
+{
+   return AIL_API_sequence_tempo(S);
+}
+
+S32 AILCALL AIL_sequence_volume(HSEQUENCE S)
+{
+   return AIL_API_sequence_volume(S);
+}
+
+S32 AILCALL AIL_sequence_loop_count(HSEQUENCE S)
+{
+   return AIL_API_sequence_loop_count(S);
+}
+
+void AILCALL AIL_sequence_position(HSEQUENCE S, S32 FAR *beat, S32 FAR *measure)
+{
+   AIL_API_sequence_position(S, beat, measure);
+}
+
+void AILCALL AIL_branch_index(HSEQUENCE S, U32 marker)
+{
+   AIL_API_branch_index(S, marker);
+}
+
+AILSEQUENCECB AILCALL AIL_register_sequence_callback(HSEQUENCE S, AILSEQUENCECB callback)
+{
+   return AIL_API_register_sequence_callback(S, callback);
+}
+
+AILTIMBRECB AILCALL AIL_register_timbre_callback(HMDIDRIVER mdi, AILTIMBRECB callback)
+{
+   return AIL_API_register_timbre_callback(mdi, callback);
+}
+
+AILEVENTCB AILCALL AIL_register_event_callback(HMDIDRIVER mdi, AILEVENTCB callback)
+{
+   return AIL_API_register_event_callback(mdi, callback);
+}
+
+void AILCALL AIL_set_sequence_user_data(HSEQUENCE S, U32 index, S32 value)
+{
+   AIL_API_set_sequence_user_data(S, index, value);
+}
+
+S32 AILCALL AIL_sequence_user_data(HSEQUENCE S, U32 index)
+{
+   return AIL_API_sequence_user_data(S, index);
+}
+
+S32 AILCALL AIL_lock_channel(HMDIDRIVER mdi)
+{
+   return AIL_API_lock_channel(mdi);
+}
+
+void AILCALL AIL_release_channel(HMDIDRIVER mdi, S32 channel)
+{
+   AIL_API_release_channel(mdi, channel);
+}
+
+void AILCALL AIL_map_sequence_channel(HSEQUENCE S, S32 seq_channel, S32 new_channel)
+{
+   AIL_API_map_sequence_channel(S, seq_channel, new_channel);
+}
+
+void AILCALL AIL_set_sequence_ms_position(HSEQUENCE S, S32 milliseconds)
+{
+   AIL_API_set_sequence_ms_position(S, milliseconds);
+}
+
+void AILCALL AIL_sequence_ms_position(HSEQUENCE S, S32 FAR *total_milliseconds, S32 FAR *current_milliseconds)
+{
+   AIL_API_sequence_ms_position(S, total_milliseconds, current_milliseconds);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  DirectMusic / DLS Services                                                ##
+ ##                                                                          ##
+ ############################################################################*/
+
+HDLSDEVICE AILCALL AIL_DLS_open(HMDIDRIVER mdi, HDIGDRIVER dig, char const FAR * libname,
+                                U32 flags, U32 rate, S32 bits, S32 channels)
+{
+   return AIL_API_DLS_open(mdi, dig, libname, flags, rate, bits, channels);
+}
+
+void AILCALL AIL_DLS_close(HDLSDEVICE dls, U32 flags)
+{
+   AIL_API_DLS_close(dls, flags);
+}
+
+HDLSFILEID AILCALL AIL_DLS_load_memory(HDLSDEVICE dls, void const FAR * memfile, U32 flags)
+{
+   return AIL_API_DLS_load_memory(dls, memfile, flags);
+}
+
+void AILCALL AIL_DLS_unload(HDLSDEVICE dls, HDLSFILEID dlsid)
+{
+   AIL_API_DLS_unload(dls, dlsid);
+}
+
+void AILCALL AIL_DLS_set_reverb_levels(HDLSDEVICE dls, F32 dry_level, F32 wet_level)
+{
+   AIL_API_DLS_set_reverb_levels(dls, dry_level, wet_level);
+}
+
+S32 AILCALL AIL_extract_DLS(void const FAR * source_image, U32 source_size,
+                            void FAR * FAR *XMI_output_data, U32 FAR *XMI_output_size,
+                            void FAR * FAR *DLS_output_data, U32 FAR *DLS_output_size,
+                            AILLENGTHYCB callback)
+{
+   return AIL_API_extract_DLS(source_image, source_size, XMI_output_data, XMI_output_size,
+                              DLS_output_data, DLS_output_size, callback);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Quick Integration Services                                                ##
+ ##                                                                          ##
+ ############################################################################*/
+
+HAUDIO AILCALL AIL_quick_load(char const FAR * filename)
+{
+   return AIL_API_quick_load(filename);
+}
+
+HAUDIO AILCALL AIL_quick_load_mem(void const FAR * mem, U32 size)
+{
+   return AIL_API_quick_load_mem(mem, size);
+}
+
+void AILCALL AIL_quick_unload(HAUDIO audio)
+{
+   AIL_API_quick_unload(audio);
+}
+
+S32 AILCALL AIL_quick_play(HAUDIO audio, U32 loop_count)
+{
+   return AIL_API_quick_play(audio, loop_count);
+}
+
+void AILCALL AIL_quick_halt(HAUDIO audio)
+{
+   AIL_API_quick_halt(audio);
+}
+
+S32 AILCALL AIL_quick_status(HAUDIO audio)
+{
+   return AIL_API_quick_status(audio);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Digital Services                                                          ##
+ ##                                                                          ##
+ ############################################################################*/
+
+HDIGDRIVER AILCALL AIL_primary_digital_driver(HDIGDRIVER new_primary)
+{
+   extern HDIGDRIVER primary_digital_driver;
+   if (new_primary)
+      primary_digital_driver = new_primary;
+   return primary_digital_driver;
+}
+
+S32 AILCALL AIL_process_digital_audio(void FAR * dest_buffer, S32 dest_buffer_size,
+                                      U32 dest_rate, U32 dest_format, S32 num_srcs,
+                                      AILMIXINFO FAR * src)
+{
+   return AIL_API_process_digital_audio(dest_buffer, dest_buffer_size, dest_rate,
+                                       dest_format, num_srcs, src);
+}
+
+S32 AILCALL AIL_size_processed_digital_audio(U32 dest_rate, U32 dest_format,
+                                              S32 num_srcs, AILMIXINFO const FAR * src)
+{
+   return AIL_API_size_processed_digital_audio(dest_rate, dest_format, num_srcs, src);
+}
+
+S32 AILCALL AIL_compress_ADPCM(AILSOUNDINFO const FAR * info, void FAR * FAR * outdata,
+                               U32 FAR * outsize)
+{
+   return AIL_API_compress_ADPCM(info, outdata, outsize);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Redbook Services                                                          ##
+ ##                                                                          ##
+ ############################################################################*/
+
+U32 AILCALL AIL_redbook_status(HREDBOOK hand)
+{
+   return AIL_API_redbook_status(hand);
+}
+
+F32 AILCALL AIL_redbook_volume_level(HREDBOOK hand)
+{
+   return AIL_API_redbook_volume_level(hand);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  File Services                                                             ##
+ ##                                                                          ##
+ ############################################################################*/
+
+S32 AILCALL AIL_file_error(void)
+{
+   return AIL_API_file_error();
+}
+
+S32 AILCALL AIL_file_size(char const FAR * filename)
+{
+   return AIL_API_file_size(filename);
+}
+
+void FAR * AILCALL AIL_file_read(char const FAR * filename, void FAR * dest)
+{
+   return AIL_API_file_read(filename, dest);
+}
+
+S32 AILCALL AIL_file_type(void const FAR * data, U32 size)
+{
+   return AIL_API_file_type(data, size);
+}
+
+S32 AILCALL AIL_find_DLS(void const FAR * data, U32 size,
+                         void FAR * FAR * xmi, U32 FAR * xmisize,
+                         void FAR * FAR * dls, U32 FAR * dlssize)
+{
+   return AIL_API_find_DLS(data, size, xmi, xmisize, dls, dlssize);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Filter Services                                                           ##
+ ##                                                                          ##
+ ############################################################################*/
+
+HDRIVERSTATE AILCALL AIL_open_filter(HPROVIDER lib, HDIGDRIVER dig)
+{
+   return AIL_API_open_filter(lib, dig);
+}
+
+void AILCALL AIL_close_filter(HDRIVERSTATE filter)
+{
+   AIL_API_close_filter(filter);
+}
+
+void AILCALL AIL_close_input(HDIGINPUT dig)
+{
+   AIL_API_close_input(dig);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  XMIDI Services                                                            ##
+ ##                                                                          ##
+ ############################################################################*/
+
+HMDIDRIVER AILCALL AIL_open_XMIDI_driver(U32 flags)
+{
+   return AIL_API_open_XMIDI_driver(flags);
+}
+
+void AILCALL AIL_close_XMIDI_driver(HMDIDRIVER mdi)
+{
+   AIL_API_close_XMIDI_driver(mdi);
+}
+
+S32 AILCALL AIL_MIDI_to_XMI(void const FAR * MIDI, U32 MIDI_size,
+                            void FAR * FAR *XMIDI, U32 FAR * XMIDI_size, S32 flags)
+{
+   return AIL_API_MIDI_to_XMI(MIDI, MIDI_size, XMIDI, XMIDI_size, flags);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Sample Getters / Setters                                                  ##
+ ##                                                                          ##
+ ############################################################################*/
+
+F32 AILCALL AIL_sample_low_pass_cut_off(HSAMPLE S)
+{
+   return AIL_API_sample_low_pass_cut_off(S);
+}
+
+void AILCALL AIL_sample_ms_position(HSAMPLE S, S32 FAR * total_milliseconds,
+                                    S32 FAR * current_milliseconds)
+{
+   AIL_API_sample_ms_position(S, total_milliseconds, current_milliseconds);
+}
+
+S32 AILCALL AIL_sample_playback_rate(HSAMPLE S)
+{
+   return AIL_API_sample_playback_rate(S);
+}
+
+void AILCALL AIL_sample_reverb_levels(HSAMPLE S, F32 FAR * dry_level,
+                                      F32 FAR * wet_level)
+{
+   AIL_API_sample_reverb_levels(S, dry_level, wet_level);
+}
+
+U32 AILCALL AIL_sample_status(HSAMPLE S)
+{
+   return AIL_API_sample_status(S);
+}
+
+void AILCALL AIL_sample_volume_levels(HSAMPLE S, F32 FAR * left_level,
+                                      F32 FAR * right_level)
+{
+   AIL_API_sample_volume_levels(S, left_level, right_level);
+}
+
+void AILCALL AIL_sample_volume_pan(HSAMPLE S, F32 FAR * volume, F32 FAR * pan)
+{
+   AIL_API_sample_volume_pan(S, volume, pan);
+}
+
+void AILCALL AIL_set_sample_loop_block(HSAMPLE S, S32 loop_start_offset,
+                                       S32 loop_end_offset)
+{
+   AIL_API_set_sample_loop_block(S, loop_start_offset, loop_end_offset);
+}
+
+void AILCALL AIL_set_sample_loop_count(HSAMPLE S, S32 loop_count)
+{
+   AIL_API_set_sample_loop_count(S, loop_count);
+}
+
+void AILCALL AIL_set_sample_ms_position(HSAMPLE S, S32 milliseconds)
+{
+   AIL_API_set_sample_ms_position(S, milliseconds);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Memory Services                                                           ##
+ ##                                                                          ##
+ ############################################################################*/
+
+void FAR * AILCALL AIL_mem_alloc_lock(U32 size)
+{
+   return AIL_API_mem_alloc_lock(size);
+}
+
+void AILCALL AIL_mem_free_lock(void FAR * ptr)
+{
+   AIL_API_mem_free_lock(ptr);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  Miscellaneous                                                             ##
+ ##                                                                          ##
+ ############################################################################*/
+
+void AILCALL AIL_debug_printf(const char * fmt, ...)
+{
+   va_list ap;
+   va_start(ap, fmt);
+   vfprintf(stderr, fmt, ap);
+   va_end(ap);
+}
+
+U32 AILCALL AIL_ms_count(void)
+{
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   return (U32)(tv.tv_sec * 1000UL + tv.tv_usec / 1000UL);
+}
+
+U32 AILCALL AIL_us_count(void)
+{
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   return (U32)(tv.tv_sec * 1000000UL + tv.tv_usec);
+}
+
+/*############################################################################
+ ##                                                                          ##
+ ##  WAV Services                                                              ##
+ ##                                                                          ##
+ ############################################################################*/
+
+S32 AILCALL AIL_WAV_info(void const FAR * data, AILSOUNDINFO FAR * info)
+{
+   return AIL_API_WAV_info(data, info);
+}
